@@ -1,0 +1,31 @@
+# ============================================================
+# Notification Microservice — ClusterIP Service
+# ------------------------------------------------------------
+# Exposes the Notification pod ONLY within the cluster.
+# User Management reaches it via Kubernetes DNS:
+#   notification-clusterip-service.default.svc.cluster.local
+#
+# Architecture decision: ClusterIP (not NodePort or LoadBalancer)
+# is intentional — this service has no legitimate reason to be
+# reachable from outside the cluster. Keeping it internal:
+#   - Reduces attack surface
+#   - Avoids unnecessary LB cost
+#   - Enforces the service dependency direction (UMS → Notification,
+#     never the reverse from external callers)
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-clusterip-service
+  namespace: default
+  labels:
+    app: notification-restapp
+spec:
+  type: ClusterIP
+  selector:
+    app: notification-restapp
+  ports:
+    - name: http
+      port: 8096
+      targetPort: 8096
+      protocol: TCP

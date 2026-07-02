@@ -1,0 +1,31 @@
+# ============================================================
+# SMTP ExternalName Service
+# ------------------------------------------------------------
+# Creates a stable in-cluster DNS alias for the AWS SES SMTP
+# endpoint. Notification Service connects to `smtp-service`
+# (this alias) rather than the raw AWS hostname.
+#
+# Architecture decision: ExternalName decouples the application
+# from the SMTP provider. Swapping SES for another provider,
+# or failing over to a different region, is a one-line change
+# here — no application redeployment required.
+#
+# Update externalName if deploying to a different AWS region:
+#   us-west-2 → email-smtp.us-west-2.amazonaws.com
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: smtp-service
+  namespace: default
+  labels:
+    app: notification-restapp
+    component: email
+spec:
+  type: ExternalName
+  externalName: email-smtp.us-east-1.amazonaws.com
+  ports:
+    - name: smtp
+      port: 465
+      targetPort: 465
+      protocol: TCP

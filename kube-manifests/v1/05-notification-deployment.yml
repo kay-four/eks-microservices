@@ -1,0 +1,91 @@
+# ============================================================
+# Notification Microservice — Deployment (v1)
+# ------------------------------------------------------------
+# Handles transactional email delivery via AWS SES SMTP.
+# Called internally by User Management on user creation events.
+#
+# Architecture decision: SMTP credentials are sourced from a
+# Kubernetes Secret (00-smtp-secret.yml), not from literal
+# values in this manifest. This keeps credentials out of Git
+# history and allows rotation without manifest changes.
+#
+# Production hardening path:
+#   Current:  K8s Secret (base64, stored in etcd)
+#   Better:   AWS Secrets Manager + External Secrets Operator
+#   Best:     IRSA + Secrets Manager with envelope encryption
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-microservice
+  namespace: default
+  labels:
+    app: notification-restapp
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-restapp
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0          # Zero-downtime rolling update
+  template:
+    metadata:
+      labels:
+        app: notification-restapp
+        version: v1
+    spec:
+      containers:
+        - name: notification-service
+          image: stacksimplify/kube-notifications-microservice:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8096
+              name: http
+
+          readinessProbe:
+            httpGet:
+              path: /notification/health-status
+              port: 8096
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /notification/health-status
+              port: 8096
+            initialDelaySeconds: 90
+            periodSeconds: 10
+            failureThreshold: 3
+
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+
+          env:
+            # ── SMTP via ExternalName service ─────────────────
+            - name: AWS_MAIL_SERVER_HOST
+              value: "smtp-service"              # Resolves to SES via ExternalName svc
+
+            # ── Credentials from Kubernetes Secret ───────────
+            - name: AWS_MAIL_SERVER_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: smtp-credentials
+                  key: username
+            - name: AWS_MAIL_SERVER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: smtp-credentials
+                  key: password
+
+            # ── Sender address (must be SES-verified) ─────────
+            - name: AWS_MAIL_SERVER_FROM_ADDRESS
+              value: "your-verified-sender@example.com"

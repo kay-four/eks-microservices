@@ -1,0 +1,24 @@
+# ============================================================
+# User Management — NodePort Service
+# ------------------------------------------------------------
+# Exposes the User Management pod to the ALB Ingress Controller.
+# NodePort is used here (not LoadBalancer) because ALB Ingress
+# manages all external routing — we don't want a separate LB
+# per service, which would multiply cost and DNS complexity.
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: usermgmt-restapp-nodeport-service
+  namespace: default
+  labels:
+    app: usermgmt-restapp
+spec:
+  type: NodePort
+  selector:
+    app: usermgmt-restapp
+  ports:
+    - name: http
+      port: 8095
+      targetPort: 8095
+      protocol: TCP

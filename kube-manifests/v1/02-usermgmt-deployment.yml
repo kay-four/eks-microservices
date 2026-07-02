@@ -1,0 +1,96 @@
+# ============================================================
+# User Management Microservice — Deployment
+# ------------------------------------------------------------
+# Handles user CRUD operations and calls Notification Service
+# on user creation. Connects to RDS via the `mysql` ExternalName
+# service and reaches Notification via ClusterIP DNS.
+#
+# Architecture decision: Notification service host/port are
+# injected as env vars (not hardcoded) so the binding can change
+# without an image rebuild — consistent with 12-factor principles.
+# ============================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: usermgmt-microservice
+  namespace: default
+  labels:
+    app: usermgmt-restapp
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: usermgmt-restapp
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0          # Zero-downtime: always keep at least 1 pod running
+  template:
+    metadata:
+      labels:
+        app: usermgmt-restapp
+        version: v1
+    spec:
+      containers:
+        - name: usermgmt-service
+          image: stacksimplify/kube-usermanagement-microservice:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8095
+              name: http
+
+          # ── Liveness & Readiness ──────────────────────────
+          # Prevents traffic being sent to pods that aren't ready,
+          # and restarts pods that have become unhealthy.
+          readinessProbe:
+            httpGet:
+              path: /usermgmt/health-status
+              port: 8095
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /usermgmt/health-status
+              port: 8095
+            initialDelaySeconds: 90
+            periodSeconds: 10
+            failureThreshold: 3
+
+          # ── Resource Limits ───────────────────────────────
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+
+          env:
+            # ── Database (via ExternalName service) ──────────
+            - name: DB_HOSTNAME
+              value: "mysql"                         # Resolves to RDS via ExternalName svc
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_NAME
+              value: "usermgmt"
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-db-password
+                  key: db_password
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-db-password
+                  key: db_password
+
+            # ── Notification Service (ClusterIP DNS) ─────────
+            # Architecture decision: ClusterIP keeps the notification
+            # service internal-only. No NodePort or LoadBalancer needed.
+            - name: NOTIFICATION_SERVICE_HOST
+              value: "notification-clusterip-service"
+            - name: NOTIFICATION_SERVICE_PORT
+              value: "8096"

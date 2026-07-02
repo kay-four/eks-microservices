@@ -1,0 +1,19 @@
+# ── Secrets — never commit these ──────────────────────────
+*-secret.yml
+*-secret.yaml
+.env
+.env.*
+secrets/
+*.pem
+*.key
+
+# ── Local overrides ────────────────────────────────────────
+*.local.yml
+*.local.yaml
+kube-manifests/local/
+
+# ── OS / editor ───────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+*.swp

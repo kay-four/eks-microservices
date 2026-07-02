@@ -1,0 +1,79 @@
+# ============================================================
+# ALB Ingress — SSL Termination + External DNS
+# ------------------------------------------------------------
+# Single ALB handles all external traffic, providing:
+#   - HTTPS termination at the edge (ACM certificate)
+#   - HTTP → HTTPS redirect
+#   - Automatic Route53 DNS record creation (External DNS)
+#   - Path-based routing to User Management service
+#
+# Architecture decision: One ALB Ingress instead of per-service
+# LoadBalancer services. Benefits:
+#   - Single AWS LB = lower cost (LBs are billed per hour)
+#   - Centralised SSL/TLS management
+#   - Clean DNS: services.yourdomain.com routes everything
+#   - External DNS automates Route53 — no manual record creation
+#
+# Prerequisites:
+#   - ALB Ingress Controller installed (aws-load-balancer-controller)
+#   - External DNS installed with Route53 permissions
+#   - ACM certificate issued for your domain
+#   - Replace all YOUR_* placeholders before applying
+# ============================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-usermgmt-microservice
+  namespace: default
+  labels:
+    app: usermgmt-restapp
+  annotations:
+    # ── ALB Controller ────────────────────────────────────────
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: instance
+
+    # ── SSL / HTTPS ───────────────────────────────────────────
+    # Replace with your ACM certificate ARN
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:YOUR_ACCOUNT_ID:certificate/YOUR_CERT_ID
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}, {"HTTP":80}]'
+    # Redirect all HTTP traffic to HTTPS
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+
+    # ── Health Check ─────────────────────────────────────────
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-port: traffic-port
+    alb.ingress.kubernetes.io/healthcheck-path: /usermgmt/health-status
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "15"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+    alb.ingress.kubernetes.io/success-codes: "200"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "2"
+
+    # ── External DNS ──────────────────────────────────────────
+    # External DNS will automatically create Route53 A records
+    # for these hostnames pointing to the ALB DNS name.
+    # Replace with your hosted zone domain.
+    external-dns.alpha.kubernetes.io/hostname: services.yourdomain.com, ums.yourdomain.com
+
+spec:
+  rules:
+    - http:
+        paths:
+          # SSL redirect rule (must come first)
+          - path: /*
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: ssl-redirect
+                port:
+                  name: use-annotation
+
+          # Route all traffic to User Management Service
+          - path: /*
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: usermgmt-restapp-nodeport-service
+                port:
+                  number: 8095

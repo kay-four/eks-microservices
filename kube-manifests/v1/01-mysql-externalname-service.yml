@@ -1,0 +1,26 @@
+# ============================================================
+# MySQL ExternalName Service
+# ------------------------------------------------------------
+# Creates a stable in-cluster DNS alias for the RDS endpoint.
+# App config references `mysql` (the service name), not the
+# raw RDS hostname — so DB failover or migration only requires
+# updating this manifest, not redeploying application pods.
+#
+# Replace externalName with your actual RDS endpoint, e.g.:
+#   mydb.abc123xyz.us-east-1.rds.amazonaws.com
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: default
+  labels:
+    component: database
+    tier: data
+spec:
+  type: ExternalName
+  externalName: YOUR-RDS-ENDPOINT.rds.amazonaws.com
+  ports:
+    - port: 3306
+      targetPort: 3306
+      protocol: TCP
